@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="en"><head>
+﻿<!DOCTYPE html><html lang="en"><head>
 <script id="app-error-guard">
   window.addEventListener("error", function(e) {
     if (e.message && (e.message.includes("Cannot redefine property") || e.message.includes("ethereum"))) {
@@ -21,7 +21,7 @@
   r=o.createElement('script');r.async=1;
   r.src=t+h._hjSettings.hjid+j+h._hjSettings.hjsv;
   a.appendChild(r);
-})(window,document,'https://static.hotjar.com/c/hotjar-','.js?sv=');</script><link rel="stylesheet" href="/_nuxt/entry.DWNkn5Wj.css" crossorigin=""><meta name="format-detection" content="telephone=no"><meta property="og:type" content="website"><link rel="icon" type="image/png" sizes="16x16" href="https://cdn.sanity.io/images/355nlzcp/production/c973725813bf6fcd1c3a0a37adf3252677529ace-512x512.png?w=16&amp;h=16&amp;q=100&amp;auto=format"><link rel="icon" type="image/png" sizes="32x32" href="https://cdn.sanity.io/images/355nlzcp/production/c973725813bf6fcd1c3a0a37adf3252677529ace-512x512.png?w=32&amp;h=32&amp;q=100&amp;auto=format"><link rel="icon" type="image/png" sizes="48x48" href="https://cdn.sanity.io/images/355nlzcp/production/c973725813bf6fcd1c3a0a37adf3252677529ace-512x512.png?w=48&amp;h=48&amp;q=100&amp;auto=format"><link rel="apple-touch-icon" sizes="180x180" href="https://cdn.sanity.io/images/355nlzcp/production/c973725813bf6fcd1c3a0a37adf3252677529ace-512x512.png?w=180&amp;h=180&amp;q=100&amp;auto=format"><link rel="shortcut icon" href="https://cdn.sanity.io/images/355nlzcp/production/c973725813bf6fcd1c3a0a37adf3252677529ace-512x512.png?w=32&amp;h=32&amp;q=100&amp;auto=format"><script type="application/ld+json">{
+})(window,document,'https://static.hotjar.com/c/hotjar-','.js?sv=');</script><link rel="stylesheet" href="/_nuxt/entry.8rnenvXu.css" crossorigin=""><meta name="format-detection" content="telephone=no"><meta property="og:type" content="website"><link rel="icon" type="image/png" sizes="16x16" href="https://cdn.sanity.io/images/355nlzcp/production/c973725813bf6fcd1c3a0a37adf3252677529ace-512x512.png?w=16&amp;h=16&amp;q=100&amp;auto=format"><link rel="icon" type="image/png" sizes="32x32" href="https://cdn.sanity.io/images/355nlzcp/production/c973725813bf6fcd1c3a0a37adf3252677529ace-512x512.png?w=32&amp;h=32&amp;q=100&amp;auto=format"><link rel="icon" type="image/png" sizes="48x48" href="https://cdn.sanity.io/images/355nlzcp/production/c973725813bf6fcd1c3a0a37adf3252677529ace-512x512.png?w=48&amp;h=48&amp;q=100&amp;auto=format"><link rel="apple-touch-icon" sizes="180x180" href="https://cdn.sanity.io/images/355nlzcp/production/c973725813bf6fcd1c3a0a37adf3252677529ace-512x512.png?w=180&amp;h=180&amp;q=100&amp;auto=format"><link rel="shortcut icon" href="https://cdn.sanity.io/images/355nlzcp/production/c973725813bf6fcd1c3a0a37adf3252677529ace-512x512.png?w=32&amp;h=32&amp;q=100&amp;auto=format"><script type="application/ld+json">{
   "@context": "https://schema.org",
   "@graph": [
     {
@@ -69,10 +69,68 @@
 
 
 <style id="page-display-fixes">
+  /* Force smooth scrolling and fix display */
+  html { scroll-behavior: smooth; overflow-x: hidden; }
+  body { overflow-x: hidden; }
   .z-page-loader, .z-page-transition { display: none !important; }
+  .z-scrollbar { display: none !important; }
   .gsap-hidden { opacity: 1 !important; visibility: visible !important; }
   img { opacity: 1 !important; }
   .faq-open { height: auto !important; opacity: 1 !important; }
+  
+  /* Scroll-reveal animations */
+  @keyframes fadeInUp {
+    from { opacity: 0; transform: translateY(40px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes fadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes slideInLeft {
+    from { opacity: 0; transform: translateX(-40px); }
+    to { opacity: 1; transform: translateX(0); }
+  }
+  @keyframes slideInRight {
+    from { opacity: 0; transform: translateX(40px); }
+    to { opacity: 1; transform: translateX(0); }
+  }
+  @keyframes scaleIn {
+    from { opacity: 0; transform: scale(0.92); }
+    to { opacity: 1; transform: scale(1); }
+  }
+  
+  /* Section reveal on scroll */
+  section {
+    opacity: 0;
+    transform: translateY(30px);
+    transition: opacity 0.8s cubic-bezier(0.16, 1, 0.3, 1), transform 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  section.--in-view, section:first-of-type {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  
+  /* Cards and list items stagger */
+  section.--in-view li,
+  section.--in-view figure {
+    animation: fadeInUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  section.--in-view li:nth-child(1) { animation-delay: 0.05s; }
+  section.--in-view li:nth-child(2) { animation-delay: 0.1s; }
+  section.--in-view li:nth-child(3) { animation-delay: 0.15s; }
+  section.--in-view li:nth-child(4) { animation-delay: 0.2s; }
+  section.--in-view li:nth-child(5) { animation-delay: 0.25s; }
+  section.--in-view li:nth-child(6) { animation-delay: 0.3s; }
+  
+  /* Hero section - always visible */
+  section#header {
+    opacity: 1;
+    transform: none;
+  }
+  
+  /* Smooth hover effects for interactive elements */
+  a, button { transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1); }
 </style>
 
 <style id="rich-clone-styles">
@@ -193,7 +251,7 @@
   }
 </style>
 
-</head><body><div id="__nuxt"><div class="relative overflow-x-clip bg-white"><span></span><div class="fixed inset-y-0 right-0 w-[10px] overflow-hidden z-scrollbar"><div class="absolute top-0 right-0 h-10/100 min-h-[50px] w-full cursor-grab bg-[#999]"></div></div><div class="pointer-events-none fixed inset-0 z-menu bg-black opacity-0 transition-normal" id="menu" role="dialog" aria-modal="true" aria-label="Main menu"><div data-auto-lenis-prevent="" class="max-h-full overflow-y-auto pr-15 [scrollbar-width:none] [&amp;::-webkit-scrollbar]:hidden"><!--[--><div class="flex flex-col gap-50 pt-100 fl-px-[30px/90px] pb-30 desktop:pt-140 large:fl-pt-[5px/180px] large:pb-60 min-[2000px]:px-150"><div class="flex justify-between gap-30 max-large:flex-wrap"><nav class="w-full shrink-0 large:w-2/3"><ul class="w-full shrink-0 tablet:grid tablet:w-fit tablet:grid-cols-4 tablet:gap-20"><!--[--><li class="tablet:aspect-square tablet:max-w-220"><a href="/swap" class="focus:outline-none flex size-full py-20 max-tablet:items-center max-tablet:gap-20 max-tablet:border-b max-tablet:border-neutral-800 tablet:flex-col tablet:rounded-15 tablet:border tablet:bg-neutral-900 tablet:px-20 tablet:py-25 tablet:hover-focus:bg-neutral-700 tablet:[&amp;.router-link-active]:bg-neutral-700" label="Swap"><!--[--><span class="app-text-30 text-white">Swap</span><span></span><div class="menu-icon-container max-tablet:-order-1 max-tablet:size-30 max-tablet:shrink-0 tablet:mt-auto tablet:self-end tablet:size-70 tablet:flex tablet:items-center tablet:justify-center transition-transform duration-300 group-hover:scale-110"><span aria-hidden="true" class="inline-flex items-center justify-center overflow-visible text-0 [&amp;>svg]:size-full size-full"><svg width="100" height="149" viewBox="0 0 100 149" fill="none" xmlns="http://www.w3.org/2000/svg">
+</head><body><div id="__nuxt"><div class="relative overflow-x-clip bg-white"><span></span><!-- Custom scrollbar removed --></div><div class="pointer-events-none fixed inset-0 z-menu bg-black opacity-0 transition-normal" id="menu" role="dialog" aria-modal="true" aria-label="Main menu"><div data-auto-lenis-prevent="" class="max-h-full overflow-y-auto pr-15 [scrollbar-width:none] [&amp;::-webkit-scrollbar]:hidden"><!--[--><div class="flex flex-col gap-50 pt-100 fl-px-[30px/90px] pb-30 desktop:pt-140 large:fl-pt-[5px/180px] large:pb-60 min-[2000px]:px-150"><div class="flex justify-between gap-30 max-large:flex-wrap"><nav class="w-full shrink-0 large:w-2/3"><ul class="w-full shrink-0 tablet:grid tablet:w-fit tablet:grid-cols-4 tablet:gap-20"><!--[--><li class="tablet:aspect-square tablet:max-w-220"><a href="/swap" class="focus:outline-none flex size-full py-20 max-tablet:items-center max-tablet:gap-20 max-tablet:border-b max-tablet:border-neutral-800 tablet:flex-col tablet:rounded-15 tablet:border tablet:bg-neutral-900 tablet:px-20 tablet:py-25 tablet:hover-focus:bg-neutral-700 tablet:[&amp;.router-link-active]:bg-neutral-700" label="Swap"><!--[--><span class="app-text-30 text-white">Swap</span><span></span><div class="menu-icon-container max-tablet:-order-1 max-tablet:size-30 max-tablet:shrink-0 tablet:mt-auto tablet:self-end tablet:size-70 tablet:flex tablet:items-center tablet:justify-center transition-transform duration-300 group-hover:scale-110"><span aria-hidden="true" class="inline-flex items-center justify-center overflow-visible text-0 [&amp;>svg]:size-full size-full"><svg width="100" height="149" viewBox="0 0 100 149" fill="none" xmlns="http://www.w3.org/2000/svg">
 <circle cx="49.9834" cy="98.2666" r="49.9834" fill="#FAFAFA"></circle>
 <circle cx="49.9834" cy="49.9834" r="49.9834" fill="#33FF99"></circle>
 </svg>
@@ -592,7 +650,7 @@ from THORChain</h2><a href="/blog" class="focus:outline-none group flex-parent-c
 <path d="M160.998 417.976C160.77 449.654 138.227 476.773 107.124 482.785C76.021 488.798 44.9948 472.034 32.9773 442.723C20.9598 413.412 31.2881 379.693 57.6599 362.141C84.0317 344.589 119.124 348.078 141.524 370.478C154.111 383.066 161.126 400.175 160.998 417.976Z" fill="#ffffff"></path>
 <path d="M483.999 484H389.298C389.423 388.232 351.491 296.365 283.9 228.736C216.462 160.965 124.902 122.918 29.4476 123.001H28V28.0004H29.4476C150.03 27.8503 265.7 75.9205 350.851 161.571C436.265 246.97 484.188 363.024 483.999 484Z" fill="#ffffff"></path>
 </svg>
-</span><span class="app-text-16 text-neutral-560 transition-normal group-hover-focus:text-white max-desktop:hidden">RSS.com</span><!--]--></a></li><!--]--></ul></div></div><!----></div><span aria-hidden="true" class="inline-flex size-24 items-center justify-center overflow-visible text-0 [&amp;>svg]:size-full fl-mt-[60px/130px] aspect-1965/216 h-auto w-full fill-neutral-800"></span></footer></div></div><div id="teleports"></div><script>window.__NUXT__={};window.__NUXT__.config={public:{useCanonicalBlogLinks:true,metricsUrl:"https://raynalytics.net/api/thorchain-dashboard-lefruitsstudio",scripts:{googleTagManager:{id:"G-VZ0FQ1WC7G"}},"nuxt-scripts":{version:"",prefix:"/_scripts",defaultScriptOptions:{trigger:"onNuxtReady"},googleStaticMapsProxy:"",endpoints:{}},breakpoints:{breakpoints:{mobile:576,tablet:768,desktop:992,large:1200,xlarge:1440,xxlarge:1600},heightBreakpoints:{small:500,medium:700,large:900},defaultWindowWidth:1440,defaultWindowHeight:920},device:{defaultUserAgent:"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_13_2) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/64.0.3282.39 Safari/537.36"},intersectionObserver:{activeClass:"--in-view",once:true,offset:0,threshold:0},sanity:{additionalClients:{},apiVersion:"2025-12-31",dataset:"production",disableSmartCdn:false,perspective:"raw",projectId:"355nlzcp",queryEndpoint:"",stega:{},token:"",useCdn:true,withCredentials:false},"seo-utils":{canonicalQueryWhitelist:["page","sort","filter","search","q","category","tag"],canonicalLowercase:true}},app:{baseURL:"/",buildId:"28ead8f3-ff7f-4993-a3a3-d66372a57514",buildAssetsDir:"/_nuxt/",cdnURL:""}}</script><script type="application/json" data-nuxt-data="nuxt-app" data-ssr="true" id="__NUXT_DATA__" data-src="/_payload.json?28ead8f3-ff7f-4993-a3a3-d66372a57514">[{"state":1,"once":16,"_errors":17,"serverRendered":12,"path":19,"pinia":20,"prerenderedAt":25},["Reactive",2],{"$s$l_mTUefzEm":3,"$snuxt-seo-utils:routeRules":4,"$ssanity-preview-environment":5,"$ssite-config":6},"Mozilla\u002F5.0 (Macintosh; Intel Mac OS X 10_13_2) AppleWebKit\u002F537.36 (KHTML, like Gecko) Chrome\u002F64.0.3282.39 Safari\u002F537.36",{"head":-1,"seoMeta":-1},"checking",{"_priority":7,"env":11,"indexable":12,"name":13,"trailingSlash":14,"url":15},{"name":8,"env":9,"url":10,"trailingSlash":8,"indexable":10},-3,-15,0,"production",true,"THORChain",false,"https:\u002F\u002Fthorchain.org",["Set"],["ShallowReactive",18],{"sanity-0vx860qANOB8CccsDGE2gHIvftsFnrZIEPQEzBiaaYg":-1,"sanity-M3ecfVdT1haLVC6W5tbM4X39CNYacavIuqPq8YoIHrc":-1,"sanity-XcGK52VVxAwAemsxRaMwIicdA1Et_xiU0L2dNE_G4PM":-1,"metrics":-1},"\u002F",["Reactive",21],{"menu":22},{"isOpen":23},["EmptyRef",24],"false",1786744541924]</script>
+</span><span class="app-text-16 text-neutral-560 transition-normal group-hover-focus:text-white max-desktop:hidden">RSS.com</span><!--]--></a></li><!--]--></ul></div></div><!----></div><span aria-hidden="true" class="inline-flex size-24 items-center justify-center overflow-visible text-0 [&amp;>svg]:size-full fl-mt-[60px/130px] aspect-1965/216 h-auto w-full fill-neutral-800"></span></footer></div></div><div id="teleports"></div><!-- Nuxt config removed for static serving --><!-- Nuxt data payload removed for static serving -->
 <script id="homepage-interactive-script">
   (function() {
     function initMenu() {
@@ -815,5 +873,46 @@ document.querySelectorAll('button').forEach(btn => {
     });
   }
 });
+</script>
+
+<script id="scroll-reveal">
+// IntersectionObserver for scroll-reveal animations
+(function() {
+  if (!('IntersectionObserver' in window)) {
+    // Fallback: show all sections immediately
+    document.querySelectorAll('section').forEach(function(s) { s.classList.add('--in-view'); });
+    return;
+  }
+  
+  var observer = new IntersectionObserver(function(entries) {
+    entries.forEach(function(entry) {
+      if (entry.isIntersecting) {
+        entry.target.classList.add('--in-view');
+        observer.unobserve(entry.target);
+      }
+    });
+  }, {
+    threshold: 0.08,
+    rootMargin: '0px 0px -50px 0px'
+  });
+  
+  document.querySelectorAll('section').forEach(function(section) {
+    observer.observe(section);
+  });
+  
+  // Also observe feature cards, blog posts, etc.
+  var itemObserver = new IntersectionObserver(function(entries) {
+    entries.forEach(function(entry) {
+      if (entry.isIntersecting) {
+        entry.target.style.opacity = '1';
+        entry.target.style.transform = 'translateY(0)';
+        itemObserver.unobserve(entry.target);
+      }
+    });
+  }, {
+    threshold: 0.05,
+    rootMargin: '0px 0px -30px 0px'
+  });
+})();
 </script>
 </body></html>
