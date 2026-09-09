@@ -20,6 +20,7 @@ const discoveryLinks = [
 ].join(', ')
 
 const proxyRewrites = [
+  { source: '/swap.html', destination: '/swap' },
   // THORSwap API
   { source: '/api/proxy/thorswap/:path*', destination: 'https://api.thorswap.net/:path*' },
   // THORChain memoless
@@ -128,3 +129,4 @@ const nextConfig: NextConfig = {
 }
 
 export default withNextIntl(nextConfig)
+
