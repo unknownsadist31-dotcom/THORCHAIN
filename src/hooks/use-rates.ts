@@ -118,8 +118,8 @@ export const useRates = (
       }
     },
     enabled: cgIds.length > 0,
-    staleTime: 30000,
-    refetchOnMount: false,
+    staleTime: 15000,
+    refetchOnMount: true,
     refetchOnWindowFocus: false,
     retry: false
   })
@@ -170,8 +170,8 @@ export const useRates = (
 
       return { thor, maya }
     },
-    staleTime: 3 * 60_000,
-    refetchOnMount: false,
+    staleTime: 60_000,
+    refetchOnMount: true,
     refetchOnWindowFocus: false,
     retry: false
   })
@@ -234,53 +234,12 @@ export const useRates = (
   const rates: AssetRateMap = {}
   const logos: AssetLogoMap = {}
 
-  // 1. Midgard pool prices (skip chains where THORChain trading is halted)
-  const MIDGARD_HALTED_CHAINS = new Set([
-    'SOL', 'SOLANA', 'XMR', 'MONERO', 'BASE', 'ARB', 'ARBITRUM', 'OP', 'OPTIMISM',
-    'MONAD', 'KUJI', 'NEAR', 'SUI', 'XRD', 'BERA', 'GNO', 'DOT', 'POLKADOT'
-  ])
-  if (midgardData) {
-    const preferMaya = isMayaProvider(provider)
-    const primary = preferMaya ? midgardData.maya : midgardData.thor
-    const secondary = preferMaya ? midgardData.thor : midgardData.maya
-    for (const id of identifiers) {
-      const chain = id.split('.')[0].toUpperCase()
-      // Skip Midgard prices for halted chains — they're stale
-      if (MIDGARD_HALTED_CHAINS.has(chain)) continue
-      const key = id.toLowerCase()
-      const price = primary[key] ?? secondary[key]
-      if (price) rates[id] = price
-    }
-  }
-
-  // 2. DexScreener for Solana SPL tokens
-  if (dexScreenerData) {
-    for (const id of identifiers) {
-      if (id.toUpperCase().startsWith('SOL.') && id.includes('-')) {
-        const mint = id.split('-').pop()!
-        const info = dexScreenerData[mint]
-        if (info?.price && !rates[id]) rates[id] = new USwapNumber(info.price)
-        if (info?.logo) logos[id] = info.logo
-      }
-    }
-  }
-
-  // 3. DexScreener for EVM contract tokens
-  if (dexScreenerEthData) {
-    for (const id of identifiers) {
-      if (id.includes('-')) {
-        const addr = id.split('-').pop()!.trim().toLowerCase()
-        const info = dexScreenerEthData[addr]
-        if (info?.price && !rates[id]) rates[id] = new USwapNumber(info.price)
-        if (info?.logo) logos[id] = info.logo
-      }
-    }
-  }
-
-  // 4. CoinGecko fallback for chains/tokens not priced above
+  // 1. CoinGecko prices FIRST (realtime market values — primary source for
+  // fiat labels). This prevents the "shows correct price then changes to stale"
+  // race where Midgard (up to 3 min stale) would overwrite a fresh CoinGecko
+  // value on a later render.
   if (cgPrices) {
     for (const id of identifiers) {
-      if (rates[id]) continue
       const chain = id.split('.')[0].toUpperCase()
       const rest = id.includes('.') ? id.slice(id.indexOf('.') + 1) : ''
       const ticker = (rest.split('-')[0] || chain).toUpperCase().trim()
@@ -296,6 +255,52 @@ export const useRates = (
           rates[id] = new USwapNumber(cgPrices[chainCg])
         }
       }
+    }
+  }
+
+  // 2. DexScreener for Solana SPL tokens (fills gaps CoinGecko didn't cover)
+  if (dexScreenerData) {
+    for (const id of identifiers) {
+      if (id.toUpperCase().startsWith('SOL.') && id.includes('-')) {
+        const mint = id.split('-').pop()!
+        const info = dexScreenerData[mint]
+        if (info?.price && !rates[id]) rates[id] = new USwapNumber(info.price)
+        if (info?.logo) logos[id] = info.logo
+      }
+    }
+  }
+
+  // 3. DexScreener for EVM contract tokens (fills gaps)
+  if (dexScreenerEthData) {
+    for (const id of identifiers) {
+      if (id.includes('-')) {
+        const addr = id.split('-').pop()!.trim().toLowerCase()
+        const info = dexScreenerEthData[addr]
+        if (info?.price && !rates[id]) rates[id] = new USwapNumber(info.price)
+        if (info?.logo) logos[id] = info.logo
+      }
+    }
+  }
+
+  // 4. Midgard pool prices LAST — only fills assets CoinGecko/DexScreener
+  // didn't price (e.g. RUNE, synth assets, obscure pool tokens). Midgard pool
+  // prices can lag the market by minutes, so they must NOT overwrite a fresh
+  // CoinGecko value. Skip halted chains (their Midgard prices are stale/halted).
+  const MIDGARD_HALTED_CHAINS = new Set([
+    'SOL', 'SOLANA', 'XMR', 'MONERO', 'BASE', 'ARB', 'ARBITRUM', 'OP', 'OPTIMISM',
+    'MONAD', 'KUJI', 'NEAR', 'SUI', 'XRD', 'BERA', 'GNO', 'DOT', 'POLKADOT'
+  ])
+  if (midgardData) {
+    const preferMaya = isMayaProvider(provider)
+    const primary = preferMaya ? midgardData.maya : midgardData.thor
+    const secondary = preferMaya ? midgardData.thor : midgardData.maya
+    for (const id of identifiers) {
+      if (rates[id]) continue // CoinGecko/DexScreener already set a fresh value
+      const chain = id.split('.')[0].toUpperCase()
+      if (MIDGARD_HALTED_CHAINS.has(chain)) continue
+      const key = id.toLowerCase()
+      const price = primary[key] ?? secondary[key]
+      if (price) rates[id] = price
     }
   }
 
