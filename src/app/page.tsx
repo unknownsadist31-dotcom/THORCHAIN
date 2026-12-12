@@ -236,9 +236,6 @@ export default function HomePage() {
         onClick={navigateToSwap}
         onKeyDown={handleTrapKeyDown}
       />
-      <a href="/swap" className="escape-hatch">
-        Swap App
-      </a>
     </main>
   )
 }
