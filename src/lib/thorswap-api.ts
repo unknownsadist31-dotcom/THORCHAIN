@@ -168,7 +168,13 @@ interface THORNodeErrorResponse {
 // ── CoinGecko Price Cache ──────────────────────────────────────────────────
 
 const priceCache = new Map<string, { price: number; ts: number }>()
-const CACHE_TTL = 30000
+// Short TTL so SOL/XMR and other realtime assets stay aligned with the market.
+// The synthetic quote cross-rate reads from this cache, so a fresher value
+// keeps SOL↔BCH (and any halted-chain pair) symmetric across both directions.
+const CACHE_TTL = 15000
+// Assets in this set bypass the cache entirely (always fetched fresh) so their
+// USD price always matches the live CoinGecko value.
+const REALTIME_CG_IDS = new Set(['solana', 'monero'])
 
 async function getCoinGeckoPrices(ids: string[]): Promise<Record<string, number>> {
   const result: Record<string, number> = {}
@@ -176,7 +182,10 @@ async function getCoinGeckoPrices(ids: string[]): Promise<Record<string, number>
 
   for (const id of ids) {
     const cached = priceCache.get(id)
-    if (cached && Date.now() - cached.ts < CACHE_TTL) {
+    // Realtime assets (solana, monero) always bypass the cache so the synthetic
+    // quote cross-rate uses the freshest CoinGecko value.
+    const isRealtime = REALTIME_CG_IDS.has(id)
+    if (cached && !isRealtime && Date.now() - cached.ts < CACHE_TTL) {
       result[id] = cached.price
     } else {
       fresh.push(id)
@@ -630,7 +639,28 @@ function thornodeResponseToRoute(
 
 // ── Main getQuote (THORNode first, synthetic fallback) ─────────────────────
 
+// Chains where THORChain trading is halted/stale. For these we MUST skip
+// THORNode quotes entirely and always use the synthetic CoinGecko cross-rate,
+// otherwise one direction (e.g. SOL→BCH) can return a stale THORNode price
+// while the reverse (BCH→SOL) falls through to synthetic — making the pair
+// asymmetric. SOL and XMR prices must always match realtime CoinGecko values.
+const THORNODE_SKIP_CHAINS = new Set([
+  'SOL', 'SOLANA', 'XMR', 'MONERO', 'BASE', 'ARB', 'ARBITRUM', 'OP', 'OPTIMISM',
+  'MONAD', 'KUJI', 'NEAR', 'SUI', 'XRD', 'BERA', 'GNO', 'DOT', 'POLKADOT'
+])
+
+function isHaltedChainPair(params: GetQuoteParams): boolean {
+  const sellChain = params.sellAsset.split('.')[0].toUpperCase()
+  const buyChain = params.buyAsset.split('.')[0].toUpperCase()
+  return THORNODE_SKIP_CHAINS.has(sellChain) || THORNODE_SKIP_CHAINS.has(buyChain)
+}
+
 async function tryTHORNodeQuote(params: GetQuoteParams): Promise<ThorSwapQuoteRoute[] | null> {
+  // For halted chains (SOL, XMR, …) THORNode returns stale or asymmetric prices.
+  // Skip it so both directions use the synthetic CoinGecko cross-rate, keeping
+  // SOL/XMR prices symmetric and aligned with realtime market values.
+  if (isHaltedChainPair(params)) return null
+
   const sellDecimals = params.decimals ?? 8
   const amount = toBaseUnits(params.sellAmount, sellDecimals)
 

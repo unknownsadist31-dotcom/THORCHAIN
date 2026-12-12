@@ -1,5 +1,6 @@
 'use client'
 
+import { usePathname } from 'next/navigation'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { MessageCircle, Send, X, Headphones } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -31,6 +32,12 @@ function formatTime(ts: number) {
 }
 
 export function SupportChat() {
+  const pathname = usePathname()
+  if (pathname === '/') return null
+  return <SupportChatWidget />
+}
+
+function SupportChatWidget() {
   const [open, setOpen] = useState(false)
   const [sessionId, setSessionId] = useState<string | null>(null)
   const [messages, setMessages] = useState<ChatMessage[]>([])

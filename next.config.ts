@@ -40,6 +40,7 @@ const proxyRewrites = [
 
 const nextConfig: NextConfig = {
   devIndicators: false,
+  skipTrailingSlashRedirect: true,
   typescript: {
     ignoreBuildErrors: true,
   },
