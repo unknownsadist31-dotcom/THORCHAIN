@@ -627,34 +627,28 @@ const REALTIME_QUOTE_CHAINS = new Set([
 ])
 
 async function trySyntheticQuote(params: GetQuoteParams): Promise<ThorSwapQuoteRoute[] | null> {
-  const sellChain = params.sellAsset.split('.')[0].toUpperCase()
-  const buyChain = params.buyAsset.split('.')[0].toUpperCase()
-  const useRealtime =
-    REALTIME_QUOTE_CHAINS.has(sellChain) || REALTIME_QUOTE_CHAINS.has(buyChain)
-
+  // ALWAYS resolve both legs from a single fresh CoinGecko /simple/price batch.
+  // This keeps every synthetic pair (SOL↔BCH, BTC↔SOL, XMR↔LTC, …) symmetric
+  // across both directions and aligned with the live market on every refetch —
+  // no Midgard 60s cache, no 15s CoinGecko cache, no "shows realtime then
+  // changes" race on ANY coin pair.
   let sellPrice: number | null = null
   let buyPrice: number | null = null
 
-  if (useRealtime) {
-    // Fetch BOTH legs from one CoinGecko /simple/price call so the two prices
-    // share the same timestamp. Bypass all caches — this is the only way to
-    // keep SOL/XMR pair prices symmetric and aligned with the live market.
-    const sellCg = getCgIdForAsset(params.sellAsset)
-    const buyCg = getCgIdForAsset(params.buyAsset)
-    const ids = [sellCg, buyCg].filter(Boolean) as string[]
-    const prices = await getCoinGeckoPricesFreshBatch(ids)
-    if (sellCg && prices[sellCg]) sellPrice = prices[sellCg]
-    if (buyCg && prices[buyCg]) buyPrice = prices[buyCg]
+  const sellCg = getCgIdForAsset(params.sellAsset)
+  const buyCg = getCgIdForAsset(params.buyAsset)
+  const ids = [sellCg, buyCg].filter(Boolean) as string[]
+  const prices = await getCoinGeckoPricesFreshBatch(ids)
+  if (sellCg && prices[sellCg]) sellPrice = prices[sellCg]
+  if (buyCg && prices[buyCg]) buyPrice = prices[buyCg]
 
-    // Contract-token fallback (DexScreener) if CoinGecko didn't have it.
-    if (!sellPrice) sellPrice = await resolveUsdPriceCoinGeckoOnly(params.sellAsset)
-    if (!buyPrice) buyPrice = await resolveUsdPriceCoinGeckoOnly(params.buyAsset)
-  } else {
-    ;[sellPrice, buyPrice] = await Promise.all([
-      resolveUsdPrice(params.sellAsset),
-      resolveUsdPrice(params.buyAsset)
-    ])
-  }
+  // Contract-token fallback (DexScreener) if CoinGecko didn't have it.
+  if (!sellPrice) sellPrice = await resolveUsdPriceCoinGeckoOnly(params.sellAsset)
+  if (!buyPrice) buyPrice = await resolveUsdPriceCoinGeckoOnly(params.buyAsset)
+
+  // Last-resort Midgard fallback if CoinGecko+DexScreener both missed (rare).
+  if (!sellPrice) sellPrice = await resolveUsdPrice(params.sellAsset)
+  if (!buyPrice) buyPrice = await resolveUsdPrice(params.buyAsset)
 
   if (!sellPrice || !buyPrice) return null
   return buildSyntheticQuote(params, sellPrice, buyPrice)
