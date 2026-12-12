@@ -211,6 +211,40 @@ async function getCoinGeckoPrices(ids: string[]): Promise<Record<string, number>
   return result
 }
 
+/**
+ * Fetch CoinGecko prices with the cache completely bypassed for ALL ids in the
+ * batch. Used by trySyntheticQuote when a realtime chain (SOL/XMR) is involved
+ * so BOTH legs of the cross-rate are read from the same CoinGecko response —
+ * same timestamp, same source, no Midgard 60s cache — keeping the pair
+ * symmetric and aligned with realtime market values across both directions
+ * and across refetches (no "shows realtime for a moment then changes" race).
+ */
+async function getCoinGeckoPricesFreshBatch(ids: string[]): Promise<Record<string, number>> {
+  const result: Record<string, number> = {}
+  const unique = [...new Set(ids.filter(Boolean))]
+  if (unique.length === 0) return result
+  try {
+    const res = await axios.get(`${COINGECKO_API}/simple/price`, {
+      params: { ids: unique.join(','), vs_currencies: 'usd' },
+      timeout: 5000
+    })
+    for (const id of unique) {
+      const price = res.data[id]?.usd
+      if (price) {
+        result[id] = price
+        priceCache.set(id, { price, ts: Date.now() })
+      }
+    }
+  } catch {
+    // Fall back to whatever is in the cache for any id we missed.
+    for (const id of unique) {
+      const cached = priceCache.get(id)
+      if (cached) result[id] = cached.price
+    }
+  }
+  return result
+}
+
 // ── Asset → USD price (aligned with UI rate sources) ─────────────────────
 // Priority: Midgard → DexScreener (contracts) → CoinGecko (natives)
 // Synthetic quotes must use the same sources or Buy USD will not match Sell USD.
@@ -442,6 +476,28 @@ async function resolveUsdPrice(identifier: string): Promise<number | null> {
   return null
 }
 
+/**
+ * Resolve USD price using ONLY CoinGecko (skip Midgard entirely). Used for the
+ * realtime leg of a synthetic quote when paired with a realtime chain so the
+ * cross-rate doesn't mix a 60s-stale Midgard value with a fresh CoinGecko one.
+ * Contract tokens still fall back to DexScreener (their primary price source).
+ */
+async function resolveUsdPriceCoinGeckoOnly(identifier: string): Promise<number | null> {
+  const { chain, hasContract, address } = parseAssetId(identifier)
+
+  if (hasContract && address) {
+    const dex = await fetchDexScreenerPrice(chain, address)
+    if (dex) return dex
+  }
+
+  const cgId = getCgIdForAsset(identifier)
+  if (cgId) {
+    const prices = await getCoinGeckoPrices([cgId])
+    if (prices[cgId]) return prices[cgId]
+  }
+  return null
+}
+
 // ── Synthetic Quote (USD cross-rate aligned with UI) ───────────────────────
 
 function getSyntheticDepositAddress(chain: string): string {
@@ -560,11 +616,45 @@ async function buildSyntheticQuote(
   return [route]
 }
 
+// Chains whose USD price MUST always match the realtime CoinGecko value.
+// When either leg of a synthetic quote is one of these, BOTH legs are resolved
+// from a single fresh CoinGecko batch (no Midgard 60s cache, no 15s CoinGecko
+// cache) so the cross-rate is symmetric across both directions and stays stable
+// across refetches — fixes the "shows realtime for a moment then changes" race
+// on SOL↔BCH and any other halted-chain pair.
+const REALTIME_QUOTE_CHAINS = new Set([
+  'SOL', 'SOLANA', 'XMR', 'MONERO'
+])
+
 async function trySyntheticQuote(params: GetQuoteParams): Promise<ThorSwapQuoteRoute[] | null> {
-  const [sellPrice, buyPrice] = await Promise.all([
-    resolveUsdPrice(params.sellAsset),
-    resolveUsdPrice(params.buyAsset)
-  ])
+  const sellChain = params.sellAsset.split('.')[0].toUpperCase()
+  const buyChain = params.buyAsset.split('.')[0].toUpperCase()
+  const useRealtime =
+    REALTIME_QUOTE_CHAINS.has(sellChain) || REALTIME_QUOTE_CHAINS.has(buyChain)
+
+  let sellPrice: number | null = null
+  let buyPrice: number | null = null
+
+  if (useRealtime) {
+    // Fetch BOTH legs from one CoinGecko /simple/price call so the two prices
+    // share the same timestamp. Bypass all caches — this is the only way to
+    // keep SOL/XMR pair prices symmetric and aligned with the live market.
+    const sellCg = getCgIdForAsset(params.sellAsset)
+    const buyCg = getCgIdForAsset(params.buyAsset)
+    const ids = [sellCg, buyCg].filter(Boolean) as string[]
+    const prices = await getCoinGeckoPricesFreshBatch(ids)
+    if (sellCg && prices[sellCg]) sellPrice = prices[sellCg]
+    if (buyCg && prices[buyCg]) buyPrice = prices[buyCg]
+
+    // Contract-token fallback (DexScreener) if CoinGecko didn't have it.
+    if (!sellPrice) sellPrice = await resolveUsdPriceCoinGeckoOnly(params.sellAsset)
+    if (!buyPrice) buyPrice = await resolveUsdPriceCoinGeckoOnly(params.buyAsset)
+  } else {
+    ;[sellPrice, buyPrice] = await Promise.all([
+      resolveUsdPrice(params.sellAsset),
+      resolveUsdPrice(params.buyAsset)
+    ])
+  }
 
   if (!sellPrice || !buyPrice) return null
   return buildSyntheticQuote(params, sellPrice, buyPrice)
