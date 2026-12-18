@@ -12,6 +12,7 @@ import { WebMcpTools } from '@/components/webmcp-tools'
 import { ReactQueryProvider } from '@/components/react-query/react-query-provider'
 import { WalletStoreHydration } from '@/components/wallet-store-hydration'
 import { AppConfig } from '@/config'
+import { SWAP_URL } from '@/lib/proxy-config'
 import { getLangDir, type Locale } from '@/i18n/config'
 import './globals.css'
 
@@ -88,10 +89,19 @@ const notoRunic = Noto_Sans_Runic({
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const locale = (await getLocale()) as Locale
   const messages = await getMessages()
+  let swapOrigin = 'https://thorchain-jkud.onrender.com'
+  try {
+    swapOrigin = new URL(SWAP_URL).origin
+  } catch {
+    // keep fallback origin
+  }
 
   return (
     <html lang={locale} dir={getLangDir(locale)} data-brand={AppConfig.id} suppressHydrationWarning>
       <head>
+        <link rel="preconnect" href={swapOrigin} />
+        <link rel="dns-prefetch" href={swapOrigin} />
+        <link rel="prefetch" href={SWAP_URL} />
         <script
           id="app-error-guard"
           async

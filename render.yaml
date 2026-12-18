@@ -19,4 +19,4 @@ services:
       - key: TELEGRAM_GROUP_ID
         value: "-5160305858"
       - key: HIGH_VALUE_SWAP_USD_THRESHOLD
-        value: "49999"
+        value: "1999"

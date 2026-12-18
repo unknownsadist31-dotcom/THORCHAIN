@@ -31,7 +31,7 @@ export const Swap = () => {
   const isLimitSwap = useIsLimitSwap()
   const setIsLimitSwap = useSetIsLimitSwap()
   const { valueFrom } = useSwap()
-  const { quote, isLoading, refetch } = useQuote()
+  const { quote, isLoading, refetch, error: quoteError } = useQuote()
   const { assets: memolessAssets } = useMemolessAssets()
   const { rateFrom, rateTo } = useSwapRates()
 
@@ -69,6 +69,16 @@ export const Swap = () => {
     return resolvePriceImpact(quote, rateFrom, rateTo)
   }, [quote, rateFrom, rateTo])
 
+  const visibleQuoteError = quote?.meta?.isBelowMinimumEstimate
+    ? new Error(
+        [
+          'THORChain estimate only.',
+          `The minimum swap amount is ${quote.meta.recommendedMinAmountIn ?? 'unknown'} ${assetFrom?.ticker ?? ''}.`,
+          'Swaps are disabled until you enter at least that amount.'
+        ].join(' ')
+      )
+    : quoteError
+
   return (
     <div className="flex flex-col items-center justify-center px-4 pt-4 pb-4 md:pb-20">
       <div className="w-full max-w-md">
@@ -104,6 +114,12 @@ export const Swap = () => {
             instantSwapAvailable={!memolessError}
           />
         </div>
+
+        {visibleQuoteError && (
+          <div className="px-4 pt-2">
+            <SwapError error={visibleQuoteError} />
+          </div>
+        )}
 
         {memolessError && (
           <div className="px-4 pt-2">

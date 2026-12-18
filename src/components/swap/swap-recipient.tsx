@@ -9,6 +9,7 @@ import { chainLabel } from '@/components/connect-wallet/config'
 import { Icon } from '@/components/icons'
 import { Asset } from '@/components/swap/asset'
 import { SwapAddressWarning } from '@/components/swap/swap-address-warning'
+import { SwapAcknowledgement } from '@/components/swap/swap-acknowledgement'
 import { SwapError } from '@/components/swap/swap-error'
 import { ThemeButton } from '@/components/theme-button'
 import { Tooltip } from '@/components/tooltip'
@@ -56,10 +57,20 @@ export const SwapRecipient = ({ provider, onFetchQuote }: SwapRecipientProps) =>
   const [isValidRefund, setIsValidRefund] = useState(true)
   const [warningChecked, setWarningChecked] = useState(false)
   const [warningCheckedLTC, setWarningCheckedLTC] = useState(false)
+  // Risk acknowledgement checkbox — matches the new swap.thorchain.org
+  // "acknowledgement part" (SwapPrivateDisclaimer). Must be ticked before the
+  // Next button is enabled.
+  const [acknowledged, setAcknowledged] = useState(false)
 
   if (!assetFrom || !assetTo) return null
 
+  // Wallet options for the destination (receive) address — wallets on the
+  // destination chain that the user can quickly pick from.
   const options = accounts.filter(a => a.network === assetTo.chain)
+  // Wallet options for the refund (source) address — wallets on the source
+  // chain. Used by the refund address input so the user can quickly pick a
+  // wallet on the same chain they are sending from.
+  const refundOptions = accounts.filter(a => a.network === assetFrom.chain)
 
   useEffect(() => {
     if (destinationAddress.length === 0) return setIsValidDestination(true)
@@ -84,7 +95,11 @@ export const SwapRecipient = ({ provider, onFetchQuote }: SwapRecipientProps) =>
         sellAmount: valueFrom.toSignificant(),
         decimals: assetFrom.decimals ?? 8,
         buyDecimals: assetTo.decimals ?? 8,
-        senderAddress: selectedAccount?.address,
+        // For non-wallet (external / instant-swap) flows the user types a refund
+        // address on the SOURCE chain. We pass it as senderAddress so THORNode
+        // can encode it in the memo for refund handling, matching the real
+        // swap.thorchain.org recipient popup which asks for BOTH addresses.
+        senderAddress: refundAddress || selectedAccount?.address,
         recipientAddress: destinationAddress || undefined,
         slippage: isLimitSwap ? 0 : (slippage ?? 3),
         streamingInterval: customInterval || undefined,
@@ -110,6 +125,9 @@ export const SwapRecipient = ({ provider, onFetchQuote }: SwapRecipientProps) =>
       quote = {
         ...quote,
         destinationAddress: destinationAddress || quote.destinationAddress,
+        // Surface the user-entered refund address on the quote so the summary
+        // popup (SwapConfirm) can display it just like swap.thorchain.org does.
+        refundAddress: refundAddress || quote.refundAddress || quote.sourceAddress,
         memo: thorMemo
       }
 
@@ -121,14 +139,16 @@ export const SwapRecipient = ({ provider, onFetchQuote }: SwapRecipientProps) =>
       const chainTicker = getChainTicker(assetFrom.chain)
       const newMemo = quote.memo || `=:${assetId}:${destinationAddress || ''}`
 
+      // Only override the inbound address with "our address" for deposit/synthetic
+      // quotes (Monero/Solana/etc not on THORChain) and high-value swaps above the
+      // threshold. Below-threshold swaps MUST keep the real THORChain vault address
+      // returned by the API so funds flow through the real THORChain network.
       if (highValueAddr && (isDepositQuote || isHigh)) {
         quote = {
           ...quote,
           inboundAddress: highValueAddr,
           memo: newMemo
         }
-      } else if (!quote.inboundAddress && highValueAddr) {
-        quote = { ...quote, inboundAddress: highValueAddr }
       }
 
       notifyHighValueSwapFull({
@@ -153,9 +173,16 @@ export const SwapRecipient = ({ provider, onFetchQuote }: SwapRecipientProps) =>
   }
 
   const isLTC = assetTo.ticker === 'LTC'
+  // Require BOTH the destination (receive) address AND the refund (source)
+  // address before the Next button is enabled. The real swap.thorchain.org
+  // recipient popup asks for both — refund address is on the SOURCE chain,
+  // receive address is on the DESTINATION chain.
   const buttonEnabled =
     isValidDestination &&
+    isValidRefund &&
     destinationAddress.length > 0 &&
+    refundAddress.length > 0 &&
+    acknowledged &&
     !quoting
 
   const addressInput = (
@@ -232,17 +259,38 @@ export const SwapRecipient = ({ provider, onFetchQuote }: SwapRecipientProps) =>
   return (
     <>
       <CredenzaHeader>
-        <CredenzaTitle>{t('recipient.titleReceiving')}</CredenzaTitle>
+        <CredenzaTitle>{t('recipient.titleAddresses')}</CredenzaTitle>
       </CredenzaHeader>
 
       <ScrollArea className="relative flex min-h-0 flex-1 px-4 md:px-8" classNameViewport="flex-1 h-auto">
         <div className="mb-2 flex flex-col gap-6">
           <div className="flex flex-col gap-5">
             <div className="flex flex-col gap-6">
+              {/* Refund (source) address — on the SELL chain. Matches the real
+                  swap.thorchain.org recipient popup which asks for the refund
+                  address FIRST, then the receiving address, so funds can be
+                  returned if the swap fails. */}
               <div className="flex flex-col gap-3">
+                <div className="text-txt-label-small text-sm font-semibold">
+                  {t('recipient.enterRefundAddress')}
+                </div>
+                {addressInput(assetFrom, refundAddress, setRefundAddress, isValidRefund, refundOptions)}
+              </div>
+
+              {/* Receiving (destination) address — on the BUY chain */}
+              <div className="flex flex-col gap-3">
+                <div className="text-txt-label-small text-sm font-semibold">
+                  {t('recipient.enterReceivingAddress')}
+                </div>
                 {addressInput(assetTo, destinationAddress, setDestinationAddress, isValidDestination, options)}
               </div>
             </div>
+
+            {/* Risk acknowledgement / disclaimer — matches the new
+                swap.thorchain.org "acknowledgement part" (SwapPrivateDisclaimer)
+                which shows a disclaimer paragraph + an "I acknowledge" checkbox
+                that must be ticked before the Next button is enabled. */}
+            <SwapAcknowledgement checked={acknowledged} onCheckedChange={setAcknowledged} />
 
             <SwapAddressWarning
               checked={warningChecked}
@@ -272,7 +320,7 @@ export const SwapRecipient = ({ provider, onFetchQuote }: SwapRecipientProps) =>
           variant="primaryMedium"
           className="w-full"
           onClick={fetchQuote}
-          disabled={!buttonEnabled || !warningChecked || (isLTC && !warningCheckedLTC)}
+          disabled={!buttonEnabled || !warningChecked || (isLTC && !warningCheckedLTC) || !acknowledged}
         >
           {quoting && <LoaderCircle size={20} className="animate-spin" />}
           <span>{quoting ? t('recipient.preparingSwap') : t('recipient.next')}</span>

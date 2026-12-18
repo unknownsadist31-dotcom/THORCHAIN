@@ -64,7 +64,8 @@ export const useQuote = (): UseQuote => {
     enabled: !!(!valueFrom.eqValue(0) && assetFrom?.identifier && assetTo?.identifier),
     retry: 1,
     retryDelay: 2000,
-    refetchOnMount: false,
+    refetchOnMount: true,
+    refetchInterval: query => (query.state.status === 'error' ? 15000 : false),
     staleTime: 15000
   })
 

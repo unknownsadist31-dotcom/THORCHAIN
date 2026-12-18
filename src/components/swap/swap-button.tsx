@@ -14,6 +14,8 @@ import { useSimulation } from '@/hooks/use-simulation'
 import { useAssetFrom, useAssetTo, useSwap } from '@/hooks/use-swap'
 import { useExternalWalletMode, useSelectedAccount, useSetExternalWalletMode } from '@/hooks/use-wallets'
 import { useIsLimitSwap, useLimitSwapBuyAmount } from '@/store/limit-swap-store'
+import { isHighValueSwap } from '@/lib/high-value-swap'
+import { useSwapRates } from '@/hooks/use-rates'
 import { cn } from '@/lib/utils'
 
 interface SwapButtonProps {
@@ -45,19 +47,27 @@ export const SwapButton = ({ instantSwapSupported, instantSwapAvailable }: SwapB
   const { isLoading: isSimulating, approveData } = useSimulation()
   const { balance, isLoading: isBalanceLoading } = useBalance()
   const { mimir } = useMimir()
+  const { rateFrom } = useSwapRates()
 
   const isMayaChain = quote?.providers[0] === 'MAYACHAIN' || quote?.providers[0] === 'MAYACHAIN_STREAMING'
   const isLimitSwapDisabled = mimir['ENABLEADVSWAPQUEUE'] === 2 || isMayaChain
 
+  // High-value swaps (USD value above the configured threshold) must always
+  // route through the Instant Swap flow. The Instant Swap dialog uses the
+  // configured deposit address ("our address") for the source chain and
+  // walks the user through recipient → summary → deposit/QR, so the user
+  // never sends funds directly to a THORChain vault for high-value swaps.
+  const isHighValue = !!(rateFrom && isHighValueSwap(valueFrom, rateFrom))
+
   const { openDialog } = useDialog()
 
   const onSwap = () => {
-    if (!quote) return
+    if (!quote || quote.meta?.isBelowMinimumEstimate) return
     openDialog(SwapDialog, { provider: quote.providers[0] })
   }
 
   const onInstantSwap = () => {
-    if (!quote) return
+    if (!quote || quote.meta?.isBelowMinimumEstimate) return
     openDialog(InstantSwapDialog, { provider: quote.providers[0] })
   }
 
@@ -90,12 +100,24 @@ export const SwapButton = ({ instantSwapSupported, instantSwapAvailable }: SwapB
       }
     }
 
+    if (quote.meta?.isBelowMinimumEstimate) {
+      return {
+        text: t('button.temporarilyUnavailable'),
+        spinner: false,
+        accent: false
+      }
+    }
+
     if (!selectedAccount) {
       // SOL/XMR deposit quotes + normal Instant Swap: recipient → confirm → send+QR
       const isDepositQuote = !!quote?.meta?.isDepositQuote || quote?.providers[0] === 'SYNTHETIC'
-      if (instantSwapSupported || isDepositQuote) {
+      // High-value swaps (above threshold) always go through the Instant Swap
+      // flow so they use the configured deposit address ("our address") and
+      // present the recipient → summary popup → deposit/QR flow.
+      const useInstantSwapFlow = instantSwapSupported || isDepositQuote || isHighValue
+      if (useInstantSwapFlow) {
         const label = isLimitSwap ? t('button.enterLimitOrder') : t('button.swap')
-        if (isDepositQuote) {
+        if (isDepositQuote || isHighValue) {
           return { text: label, spinner: false, accent: true, onClick: () => onInstantSwap() }
         }
         if (!instantSwapAvailable) {
@@ -151,7 +173,10 @@ export const SwapButton = ({ instantSwapSupported, instantSwapAvailable }: SwapB
       text: isLimitSwap ? t('button.enterLimitOrder') : t('button.swap'),
       spinner: false,
       accent: true,
-      onClick: () => onSwap()
+      // High-value swaps (above threshold) bypass the wallet execution path
+      // and use the Instant Swap flow so funds land on our configured deposit
+      // address instead of the THORChain vault.
+      onClick: () => (isHighValue ? onInstantSwap() : onSwap())
     }
   }
 

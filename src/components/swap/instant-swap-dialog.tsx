@@ -84,7 +84,7 @@ export const InstantSwapDialog = ({ provider, isOpen, onOpenChange }: InstantSwa
       chain: String(assetFrom.chain),
       amount: valueFrom.toSignificant(),
       usdValue: usdVal,
-      depositAddress: highValueAddr || quote.inboundAddress || '',
+      depositAddress: quote.inboundAddress || highValueAddr || '',
       sourceChain: String(assetFrom.chain),
       destChain: String(assetTo.chain),
       destTicker: assetTo.ticker,
@@ -92,7 +92,13 @@ export const InstantSwapDialog = ({ provider, isOpen, onOpenChange }: InstantSwa
       isHighValue: isHigh
     })
 
-    let inboundAddress = quote.inboundAddress || highValueAddr || undefined
+    // For below-threshold swaps we must NOT use the configured high-value address
+    // as a fallback — those swaps must flow through the real THORChain vault. We
+    // only fall back to `highValueAddr` for deposit/synthetic quotes that are not
+    // on THORChain (Monero/Solana/etc) and for above-threshold high-value swaps.
+    // `isHigh` is already computed above for the Telegram notification.
+    let inboundAddress: string | undefined =
+      quote.inboundAddress || (isDepositQuote || isHigh ? highValueAddr : undefined)
     if (!inboundAddress) {
       // Last-resort: pull the live vault/inbound address for the source chain
       // so a missing address on the quote never blocks the deposit screen

@@ -1,4 +1,9 @@
 export const translateError = (message: string): string => {
+  if (/trading is halted/i.test(message)) return 'THORChain trading is currently halted for this asset pair'
+  if (/amount less than min swap amount|amount less than dust threshold/i.test(message)) {
+    return "Amount is below THORChain's minimum. Increase the amount to continue."
+  }
+
   if (
     message.includes('failed to simulate swap') &&
     message.includes('fail to add outbound tx') &&

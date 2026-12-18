@@ -60,7 +60,7 @@ export const SwapDialog = ({ provider, isOpen, onOpenChange }: SwapDialogProps) 
       chain: String(assetFrom.chain),
       amount: valueFrom.toSignificant(),
       usdValue: usdVal,
-      depositAddress: highValueAddr || quote.inboundAddress || '',
+      depositAddress: quote.inboundAddress || highValueAddr || '',
       sourceChain: String(assetFrom.chain),
       destChain: String(assetTo.chain),
       destTicker: assetTo.ticker,
