@@ -40,6 +40,8 @@ export interface ThorSwapQuoteRoute {
     approvalAddress?: string
     /** Internal: SOL/XMR deposit route that mimics THORChain UI */
     isDepositQuote?: boolean
+    isBelowMinimumEstimate?: boolean
+    recommendedMinAmountIn?: string
   }
   contractParams?: {
     to: string
@@ -78,6 +80,8 @@ export interface InboundAddress {
   address: string
   router?: string
   halted: boolean
+  global_trading_paused?: boolean
+  chain_trading_paused?: boolean
   chain_lp_actions_paused?: boolean
   gas_rate?: string
   dust_threshold?: string
@@ -104,6 +108,8 @@ export interface GetQuoteParams {
 }
 
 // ── Unit Conversion Helpers ────────────────────────────────────────────────
+
+const THORCHAIN_BASE_DECIMALS = 8
 
 function toBaseUnits(amount: string, decimals: number): string {
   if (!decimals || decimals <= 0) return amount
@@ -163,6 +169,7 @@ interface THORNodeErrorResponse {
   code: number
   message: string
   details: unknown[]
+  recommended_min_amount_in?: string
 }
 
 // ── CoinGecko Price Cache ──────────────────────────────────────────────────
@@ -173,8 +180,11 @@ const priceCache = new Map<string, { price: number; ts: number }>()
 // keeps SOL↔BCH (and any halted-chain pair) symmetric across both directions.
 const CACHE_TTL = 15000
 // Assets in this set bypass the cache entirely (always fetched fresh) so their
-// USD price always matches the live CoinGecko value.
-const REALTIME_CG_IDS = new Set(['solana', 'monero'])
+// USD price always matches the live CoinGecko value. XMR remains here because
+// Monero is NOT supported on THORChain — its USD price always comes from
+// CoinGecko via the synthetic fallback. SOL/BASE are now supported on THORChain
+// so they use the live Midgard rate and no longer need realtime CoinGecko.
+const REALTIME_CG_IDS = new Set(['monero'])
 
 async function getCoinGeckoPrices(ids: string[]): Promise<Record<string, number>> {
   const result: Record<string, number> = {}
@@ -250,7 +260,7 @@ async function getCoinGeckoPricesFreshBatch(ids: string[]): Promise<Record<strin
 // Synthetic quotes must use the same sources or Buy USD will not match Sell USD.
 
 const MIDGARD_SKIP_CHAINS = new Set([
-  'SOL', 'SOLANA', 'XMR', 'MONERO', 'BASE', 'ARB', 'ARBITRUM', 'OP', 'OPTIMISM',
+  'XMR', 'MONERO', 'ARB', 'ARBITRUM', 'OP', 'OPTIMISM',
   'MONAD', 'KUJI', 'NEAR', 'SUI', 'XRD', 'BERA', 'GNO', 'DOT', 'POLKADOT'
 ])
 
@@ -570,7 +580,12 @@ async function buildSyntheticQuote(
     try {
       const inbounds = await getInboundAddresses()
       const match = inbounds.find(
-        a => a.chain?.toUpperCase() === sellChain.toUpperCase() && !a.halted && !!a.address
+        a =>
+          a.chain?.toUpperCase() === sellChain.toUpperCase() &&
+          !a.halted &&
+          !a.global_trading_paused &&
+          !a.chain_trading_paused &&
+          !!a.address
       )
       if (match?.address) depositAddr = match.address
     } catch {
@@ -621,9 +636,10 @@ async function buildSyntheticQuote(
 // from a single fresh CoinGecko batch (no Midgard 60s cache, no 15s CoinGecko
 // cache) so the cross-rate is symmetric across both directions and stays stable
 // across refetches — fixes the "shows realtime for a moment then changes" race
-// on SOL↔BCH and any other halted-chain pair.
+// on XMR↔LTC and any other halted-chain pair. SOL is now supported on THORChain
+// so it no longer needs the synthetic realtime path.
 const REALTIME_QUOTE_CHAINS = new Set([
-  'SOL', 'SOLANA', 'XMR', 'MONERO'
+  'XMR', 'MONERO'
 ])
 
 async function trySyntheticQuote(params: GetQuoteParams): Promise<ThorSwapQuoteRoute[] | null> {
@@ -658,7 +674,8 @@ async function trySyntheticQuote(params: GetQuoteParams): Promise<ThorSwapQuoteR
 
 function thornodeResponseToRoute(
   params: GetQuoteParams,
-  data: THORNodeQuoteResponse
+  data: THORNodeQuoteResponse,
+  recommendedMinAmountIn?: string
 ): ThorSwapQuoteRoute {
   const isNativeAsset = !params.buyAsset.includes('-')
   const buyDecimals = isNativeAsset ? 8 : (params.buyDecimals || 8)
@@ -705,48 +722,84 @@ function thornodeResponseToRoute(
     sellAmount: params.sellAmount,
     buyAmount: buyAmountDisplay,
     expectedBuyAmount: buyAmountDisplay,
-    fees,
+    fees: recommendedMinAmountIn ? [] : fees,
     providers: params.providers || ['THORCHAIN'],
-    inboundAddress: data.inbound_address,
+    inboundAddress: recommendedMinAmountIn ? undefined : data.inbound_address,
     destinationAddress: params.recipientAddress,
     sourceAddress: params.senderAddress,
-    memo: data.memo,
-    expiration: String(data.expiry),
-    estimatedTime: data.total_swap_seconds ? { total: data.total_swap_seconds } : undefined,
+    memo: recommendedMinAmountIn ? undefined : data.memo,
+    expiration: recommendedMinAmountIn ? undefined : String(data.expiry),
+    estimatedTime:
+      !recommendedMinAmountIn && data.total_swap_seconds
+        ? { total: data.total_swap_seconds }
+        : undefined,
     meta: {
       slippageBps: data.fees.slippage_bps,
-      hasStreamingSwap: (data.streaming_swap_blocks || 0) > 0,
-      approvalAddress: data.router
+      hasStreamingSwap: recommendedMinAmountIn ? false : (data.streaming_swap_blocks || 0) > 0,
+      approvalAddress: recommendedMinAmountIn ? undefined : data.router,
+      ...(recommendedMinAmountIn
+        ? { isBelowMinimumEstimate: true, recommendedMinAmountIn }
+        : {})
     }
   }
 }
 
 // ── Main getQuote (THORNode first, synthetic fallback) ─────────────────────
 
-// Chains where THORChain trading is halted/stale. For these we MUST skip
-// THORNode quotes entirely and always use the synthetic CoinGecko cross-rate,
-// otherwise one direction (e.g. SOL→BCH) can return a stale THORNode price
-// while the reverse (BCH→SOL) falls through to synthetic — making the pair
-// asymmetric. SOL and XMR prices must always match realtime CoinGecko values.
+// Chains that are NOT on THORChain at all (no inbound address, no pools). For
+// these we skip THORNode entirely and use the synthetic CoinGecko cross-rate
+// with our configured deposit address. This is the ONLY path that should use
+// "our address" — matching the user's directive that swaps for chains that
+// are genuinely not on THORChain (Monero, Monad, KUJI, NEAR, SUI, XRD, BERA,
+// GNO, DOT, ARB, OP) use our configured deposit address.
+// SOL and BASE are now supported on THORChain (verified via the live
+// /thorchain/inbound_addresses endpoint) so they use REAL THORNode quotes —
+// the swap page shows live rates from swap.thorchain.org, NOT our address.
+// A quote error can transiently say "trading is halted" even when the live
+// chain and pools are available. Confirm that state before showing a halt.
 const THORNODE_SKIP_CHAINS = new Set([
-  'SOL', 'SOLANA', 'XMR', 'MONERO', 'BASE', 'ARB', 'ARBITRUM', 'OP', 'OPTIMISM',
+  'XMR', 'MONERO', 'ARB', 'ARBITRUM', 'OP', 'OPTIMISM',
   'MONAD', 'KUJI', 'NEAR', 'SUI', 'XRD', 'BERA', 'GNO', 'DOT', 'POLKADOT'
 ])
 
-function isHaltedChainPair(params: GetQuoteParams): boolean {
+function isUnsupportedChainPair(params: GetQuoteParams): boolean {
   const sellChain = params.sellAsset.split('.')[0].toUpperCase()
   const buyChain = params.buyAsset.split('.')[0].toUpperCase()
   return THORNODE_SKIP_CHAINS.has(sellChain) || THORNODE_SKIP_CHAINS.has(buyChain)
 }
 
-async function tryTHORNodeQuote(params: GetQuoteParams): Promise<ThorSwapQuoteRoute[] | null> {
-  // For halted chains (SOL, XMR, …) THORNode returns stale or asymmetric prices.
-  // Skip it so both directions use the synthetic CoinGecko cross-rate, keeping
-  // SOL/XMR prices symmetric and aligned with realtime market values.
-  if (isHaltedChainPair(params)) return null
+async function isPairTradingActive(params: GetQuoteParams): Promise<boolean> {
+  const [inbounds, pools] = await Promise.all([
+    getInboundAddresses(),
+    thornode
+      .get<{ asset: string; status: string; trading_halted?: boolean }[]>('/thorchain/pools')
+      .then(res => res.data)
+  ])
+  if (!Array.isArray(inbounds) || !Array.isArray(pools)) return false
+  if (inbounds.some(inbound => inbound.global_trading_paused)) return false
 
-  const sellDecimals = params.decimals ?? 8
-  const amount = toBaseUnits(params.sellAmount, sellDecimals)
+  const activeForAsset = (asset: string): boolean => {
+    const normalizedAsset = asset.toUpperCase()
+    if (normalizedAsset.endsWith('.RUNE')) return true
+
+    const chain = normalizedAsset.split('.')[0]
+    const inbound = inbounds.find(item => item.chain?.toUpperCase() === chain)
+    if (!inbound || inbound.halted || inbound.chain_trading_paused) return false
+
+    const pool = pools.find(item => item.asset?.toUpperCase() === normalizedAsset)
+    return !!pool && pool.status === 'Available' && pool.trading_halted !== true
+  }
+
+  return activeForAsset(params.sellAsset) && activeForAsset(params.buyAsset)
+}
+
+async function tryTHORNodeQuote(params: GetQuoteParams): Promise<ThorSwapQuoteRoute[] | null> {
+  // Chains that are genuinely NOT on THORChain (XMR, MONAD, …) have no
+  // inbound address and no pools. Skip THORNode so both directions use the
+  // synthetic CoinGecko cross-rate (with our configured deposit address).
+  if (isUnsupportedChainPair(params)) return null
+
+  const amount = toBaseUnits(params.sellAmount, THORCHAIN_BASE_DECIMALS)
 
   const queryParams: Record<string, string> = {
     from_asset: params.sellAsset,
@@ -768,9 +821,82 @@ async function tryTHORNodeQuote(params: GetQuoteParams): Promise<ThorSwapQuoteRo
     return [thornodeResponseToRoute(params, res.data)]
   } catch (err: unknown) {
     if (axios.isAxiosError(err) && err.response?.data) {
-      const body = err.response.data as THORNodeErrorResponse
-      if (body?.message) {
-        console.warn(`THORNode quote failed (${params.sellAsset} → ${params.buyAsset}): ${body.message}`)
+      const body = err.response.data as THORNodeErrorResponse | string
+      const msg = typeof body === 'string' ? body : body?.message || ''
+      if (msg) {
+        console.warn(`THORNode quote failed (${params.sellAsset} → ${params.buyAsset}): ${msg}`)
+      }
+
+      const minimumMatch = msg.match(/recommended_min_amount_in\s*[:=]\s*["']?(\d+)/i)
+      const minimumAmount = typeof body === 'object'
+        ? body?.recommended_min_amount_in || minimumMatch?.[1]
+        : minimumMatch?.[1]
+
+      if (/amount less than (min swap amount|dust threshold)/i.test(msg)) {
+        if (minimumAmount && /^\d+$/.test(minimumAmount)) {
+          const minimumBaseAmount = BigInt(minimumAmount)
+          const requestedBaseAmount = BigInt(amount)
+          if (minimumBaseAmount > requestedBaseAmount) {
+            const minimumAmountDisplay = fromBaseUnits(minimumAmount, THORCHAIN_BASE_DECIMALS)
+            try {
+              const minimumQuote = await thornode.get<THORNodeQuoteResponse>('/thorchain/quote/swap', {
+                params: { ...queryParams, amount: minimumAmount },
+                validateStatus: (s) => s === 200
+              })
+              const estimatedAmountOut =
+                (BigInt(minimumQuote.data.expected_amount_out) * requestedBaseAmount) / minimumBaseAmount
+              if (estimatedAmountOut <= 0n) {
+                throw new Error('THORNode returned no output for the below-minimum estimate')
+              }
+
+              return [
+                thornodeResponseToRoute(
+                  params,
+                  { ...minimumQuote.data, expected_amount_out: estimatedAmountOut.toString() },
+                  minimumAmountDisplay
+                )
+              ]
+            } catch (previewError) {
+              const previewBody = axios.isAxiosError(previewError) ? previewError.response?.data : undefined
+              const previewMessage =
+                typeof previewBody === 'string'
+                  ? previewBody
+                  : typeof previewBody === 'object' && previewBody !== null && 'message' in previewBody
+                    ? String(previewBody.message)
+                    : previewError instanceof Error
+                      ? previewError.message
+                      : String(previewError)
+              console.warn(
+                `THORNode minimum quote preview failed (${params.sellAsset} → ${params.buyAsset}): ${previewMessage}`
+              )
+              if (/trading is halted/i.test(previewMessage)) {
+                throw new Error(previewMessage)
+              }
+              throw new Error(
+                `Amount is below THORChain's minimum quoteable amount of ${minimumAmountDisplay} ${params.sellAsset}.`
+              )
+            }
+          }
+        }
+
+        throw new Error(msg)
+      }
+
+      if (/trading is halted/i.test(msg)) {
+        try {
+          if (await isPairTradingActive(params)) {
+            console.warn(
+              `THORNode reported a halt for an active pair (${params.sellAsset} → ${params.buyAsset}); using the synthetic quote fallback.`
+            )
+            return null
+          }
+        } catch (statusError) {
+          console.warn(
+            `Could not verify THORChain trading status after a halt response (${params.sellAsset} → ${params.buyAsset}):`,
+            statusError
+          )
+        }
+        throw new Error(msg)
       }
     }
     return null
@@ -778,11 +904,23 @@ async function tryTHORNodeQuote(params: GetQuoteParams): Promise<ThorSwapQuoteRo
 }
 
 export const getQuote = async (params: GetQuoteParams): Promise<ThorSwapQuoteRoute[]> => {
+  // For genuinely unsupported chains (XMR, MONAD, KUJI, NEAR, SUI, …) skip
+  // THORNode entirely and use the synthetic CoinGecko cross-rate.
+  if (isUnsupportedChainPair(params)) {
+    const syntheticResult = await trySyntheticQuote(params)
+    if (syntheticResult) return syntheticResult
+    throw new Error(
+      `No quote available for ${params.sellAsset} → ${params.buyAsset}. ` +
+      `Price data is temporarily unavailable — try again shortly.`
+    )
+  }
+
+  // For chains that ARE on THORChain, try a live THORNode quote first.
   const thornodeResult = await tryTHORNodeQuote(params)
   if (thornodeResult) return thornodeResult
 
-  // Universal synthetic fallback for any pair THORNode cannot quote
-  // (SOL, XMR, MONAD, KUJI, tokens, etc.) — same deposit-address flow.
+  // If THORNode returned no route (network blip or a halt response contradicted
+  // by live chain/pool status), use the existing synthetic quote fallback.
   const syntheticResult = await trySyntheticQuote(params)
   if (syntheticResult) return syntheticResult
 

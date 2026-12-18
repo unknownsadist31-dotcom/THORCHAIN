@@ -24,7 +24,10 @@ const proxyRewrites = [
   { source: '/api/proxy/thorswap/:path*', destination: 'https://api.thorswap.net/:path*' },
   // THORChain memoless
   { source: '/api/proxy/thorchain/:path*', destination: 'https://api.thorchain.org/:path*' },
-  // Liquify THORNode
+  // Liquify THORNode (public gateway). NOTE: the official ninerealms endpoint
+  // (thornode.ninerealms.com) does not resolve from this host, so we keep the
+  // Liquify gateway. If BTC/ETH show as "halted" here, that reflects the live
+  // THORNode halted status served by the gateway.
   { source: '/api/proxy/lq-thornode/:path*', destination: 'https://gateway.liquify.com/chain/thorchain_api/:path*' },
   // Liquify Midgard
   { source: '/api/proxy/lq-midgard/:path*', destination: 'https://gateway.liquify.com/chain/thorchain_midgard/:path*' },

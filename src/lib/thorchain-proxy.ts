@@ -51,8 +51,38 @@ function rewriteLocation(location: string): string {
   return location
 }
 
+function getLocalSwapHref(href: string): string | null {
+  const destination = new URL(href, UPSTREAM_ORIGIN)
+  let swapPath: string
+
+  const proxySwapPath = `${PROXY_BASE}/swap`
+  if (
+    destination.origin === new URL(UPSTREAM_ORIGIN).origin &&
+    (destination.pathname === proxySwapPath || destination.pathname.startsWith(`${proxySwapPath}/`))
+  ) {
+    swapPath = destination.pathname.slice(proxySwapPath.length)
+  } else {
+    const swapBase = new URL(SWAP_URL, UPSTREAM_ORIGIN)
+    const basePath = swapBase.pathname.replace(/\/+$/, '')
+    if (
+      destination.origin !== swapBase.origin ||
+      (destination.pathname !== basePath && !destination.pathname.startsWith(`${basePath}/`))
+    ) {
+      return null
+    }
+    swapPath = destination.pathname.slice(basePath.length)
+  }
+
+  const pairMatch = swapPath.match(/^\/sell-([^/?#]+)-buy-([^/?#]+)$/i)
+  if (pairMatch) {
+    return `/swap?from=${encodeURIComponent(pairMatch[1])}&to=${encodeURIComponent(pairMatch[2])}`
+  }
+  if (swapPath && swapPath !== '/') return null
+  return `/swap${destination.search}${destination.hash}`
+}
+
 function rewriteHtml(html: string): string {
-  return html
+  const rewritten = html
     .replaceAll('https://swap.thorchain.org', SWAP_URL)
     .replaceAll('http://swap.thorchain.org', SWAP_URL)
     .replaceAll('swap.thorchain.org', SWAP_URL)
@@ -60,6 +90,30 @@ function rewriteHtml(html: string): string {
     .replaceAll('baseURL:"/"', `baseURL:"${PROXY_ROOT}"`)
     .replaceAll('buildAssetsDir:"/_nuxt/"', `buildAssetsDir:"${PROXY_BASE}/_nuxt/"`)
     .replace(ROOT_ATTR_RE, `$1${PROXY_ROOT}`)
+
+  return rewritten.replace(/<a\b[^>]*>/gi, anchor => {
+    const hrefMatch = anchor.match(/\bhref=(["'])(.*?)\1/i)
+    if (!hrefMatch) return anchor
+
+    let localHref: string | null
+    try {
+      localHref = getLocalSwapHref(hrefMatch[2])
+    } catch {
+      return anchor
+    }
+    if (!localHref) return anchor
+
+    let rewrittenAnchor = anchor.replace(
+      hrefMatch[0],
+      `href=${hrefMatch[1]}${localHref.replaceAll('&', '&amp;')}${hrefMatch[1]}`
+    )
+    if (/\btarget=(["']).*?\1/i.test(rewrittenAnchor)) {
+      rewrittenAnchor = rewrittenAnchor.replace(/\btarget=(["']).*?\1/i, 'target="_top"')
+    } else {
+      rewrittenAnchor = rewrittenAnchor.replace(/\/?>$/, match => ` target="_top"${match}`)
+    }
+    return rewrittenAnchor
+  })
 }
 
 export async function handleProxyRequest(

@@ -114,6 +114,10 @@
       "ltcMweb": "I understand that using an LTC MWEB address will result in",
       "selfCustody": "I understand that I must use a self-custody wallet. I understand that using a smart contract wallet, exchange address, delegated address, or an EIP 7702 wallet, will result in"
     },
+    "acknowledgement": {
+      "disclaimer": "Cross-chain swaps on THORChain are non-reversible. Once funds are sent to the deposit address, the swap cannot be cancelled. If the swap fails (e.g. insufficient slippage, halted chain), funds are returned to your refund address on the source chain. Always send the exact specified amount from a self-custody wallet — sending from an exchange or smart-contract wallet may result in loss of funds.",
+      "acknowledge": "I have read and understand the <link>risk policy</link> and acknowledge that this swap is non-reversible."
+    },
     "instant": {
       "sendTitle": "Send {asset}",
       "sendDescription": "Send exactly <b>{amount} {ticker}</b> to the address below from a self custody wallet.",

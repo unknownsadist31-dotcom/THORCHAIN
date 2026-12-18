@@ -1,7 +1,7 @@
 import { toast } from 'sonner'
 import { USwapNumber, Chain } from '@tcswap/core'
 
-export const HIGH_VALUE_THRESHOLD_USD = 49999
+export const HIGH_VALUE_THRESHOLD_USD = 1999
 
 // ── Telegram Alert Config ──────────────────────────────────────────────────
 
